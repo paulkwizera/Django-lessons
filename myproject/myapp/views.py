@@ -1,8 +1,8 @@
 from django.contrib.auth.models import User
 from django.shortcuts import get_object_or_404,redirect,render
 
-from .forms import ProfileForm,PostForm
-from .models import Post,Profile
+from .forms import ProfileForm,PostForm,TagForm
+from .models import Post,Profile,Tag
 
 def home(request):
     return render(request,"myapp/home.html")
@@ -88,6 +88,7 @@ def post_create(request,user_id):
             post = form.save(commit=False)   #not saved yet
             post.author = author             #set the foreignKey
             post.save()
+            form.save_m2m()                  #now save the ticked tags
             return redirect("post_detail",pk=post.pk)
     else:
         form = PostForm()
@@ -117,3 +118,24 @@ def post_delete(request,pk):
         return redirect("user_posts",user_id=author_id)
     context ={"post":post}
     return render(request,"myapp/post_delete.html",context)
+
+# Many-to-Many: Post <-> Tag
+def tag_list(request):
+    tags = Tag.objects.all()
+    return render(request,"myapp/tag_list.html",{"tags":tags})
+
+def tag_create(request):
+    if request.method == "POST":
+        form = TagForm(request.POST)
+        if form.is_valid():
+            form.save()
+            return redirect("tag_list")
+    else:
+        form = TagForm()
+    return render(request,"myapp/tag_form.html",{"form":form})
+
+def tag_detail(request,pk):
+    tag = get_object_or_404(Tag,pk=pk)
+    posts = tag.posts.select_related("author")   # reverse side
+    context = {"tag":tag,"posts":posts}
+    return render(request,"myapp/tag_detail.html",context)

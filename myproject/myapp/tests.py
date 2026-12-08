@@ -2,7 +2,7 @@ from django.test import TestCase
 from django.contrib.auth.models import User
 from django.urls import reverse
 
-from .models import Post
+from .models import Post, Tag
 
 
 class PostWorkflowTests(TestCase):
@@ -75,3 +75,81 @@ class PostWorkflowTests(TestCase):
             reverse("user_posts", args=[self.author.pk]),
         )
         self.assertFalse(Post.objects.filter(pk=post.pk).exists())
+
+
+class TagWorkflowTests(TestCase):
+    def setUp(self):
+        self.author = User.objects.create_user(username="writer")
+        self.django = Tag.objects.create(name="django")
+        self.python = Tag.objects.create(name="python")
+
+    def test_tag_list_shows_tags_with_post_counts(self):
+        post = Post.objects.create(author=self.author, title="P", content="C")
+        post.tags.add(self.django)
+
+        response = self.client.get(reverse("tag_list"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "django")
+        self.assertContains(response, "(1 posts)")
+        self.assertContains(response, "(0 posts)")
+
+    def test_create_tag_and_reject_duplicate(self):
+        url = reverse("tag_create")
+
+        response = self.client.post(url, {"name": "news"})
+        self.assertRedirects(response, reverse("tag_list"))
+        self.assertTrue(Tag.objects.filter(name="news").exists())
+
+        response = self.client.post(url, {"name": "django"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "already exists")
+
+    def test_create_post_saves_ticked_tags(self):
+        # guards save_m2m(): without it the post is saved but the tags are lost
+        url = reverse("post_create", args=[self.author.pk])
+
+        self.client.post(
+            url,
+            {
+                "title": "Tagged",
+                "content": "Body",
+                "tags": [self.django.pk, self.python.pk],
+            },
+        )
+
+        post = Post.objects.get()
+        self.assertEqual(set(post.tags.all()), {self.django, self.python})
+
+    def test_update_post_changes_tags(self):
+        post = Post.objects.create(author=self.author, title="P", content="C")
+        post.tags.set([self.django, self.python])
+
+        self.client.post(
+            reverse("post_update", args=[post.pk]),
+            {"title": "P", "content": "C", "tags": [self.python.pk]},
+        )
+
+        self.assertEqual(list(post.tags.all()), [self.python])
+
+    def test_tag_detail_lists_posts_and_post_detail_lists_tags(self):
+        post = Post.objects.create(author=self.author, title="Hello", content="C")
+        post.tags.add(self.django)
+
+        response = self.client.get(reverse("tag_detail", args=[self.django.pk]))
+        self.assertContains(response, "Hello")
+        self.assertContains(response, "by writer")
+
+        response = self.client.get(reverse("post_detail", args=[post.pk]))
+        self.assertContains(response, reverse("tag_detail", args=[self.django.pk]))
+
+        other = self.client.get(reverse("tag_detail", args=[self.python.pk]))
+        self.assertContains(other, "No posts use this tag yet.")
+
+    def test_deleting_post_keeps_tags(self):
+        post = Post.objects.create(author=self.author, title="P", content="C")
+        post.tags.add(self.django)
+
+        self.client.post(reverse("post_delete", args=[post.pk]))
+
+        self.assertTrue(Tag.objects.filter(pk=self.django.pk).exists())

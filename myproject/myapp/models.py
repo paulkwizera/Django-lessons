@@ -23,9 +23,23 @@ class Post(models.Model):
     title = models.CharField(max_length=200)
     content = models.TextField()
     created_at= models.DateTimeField(auto_now_add=True)
+    tags = models.ManyToManyField(
+        "Tag",                  # in quotes: Tag is defined further down
+        related_name="posts",
+        blank=True,
+    )
 
     class Meta:
         ordering = ["-created_at"]    #newest first
 
     def __str__(self):
         return self.title
+
+class Tag(models.Model):
+    name = models.CharField(max_length=30, unique=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
